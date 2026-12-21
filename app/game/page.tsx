@@ -1,492 +1,336 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import type { Gift } from "@/types/gift";
-import { gifts } from "@/data/gifts";
+import { getPlatform } from "@/data/platforms";
+import {
+  createQuestions,
+  isCorrectAnswer,
+  readSettings,
+  settingsQuery,
+} from "@/lib/quiz";
+import type { QuizSettings } from "@/lib/quiz";
+import type { QuizPlatform } from "@/types/platform";
+import { Arrow, GiftImage, LoadingQuiz } from "@/components/quiz-ui";
 
-type GameMode = "multiple" | "input";
-type PlayMode = "normal" | "streak";
+const subscribe = () => () => {};
+const clientSnapshot = () => true;
+const serverSnapshot = () => false;
+type Outcome = { correct: boolean; value: number | null; timedOut: boolean };
 
-const TOLERANCE_RATE = 0.1;
-const TIME_LIMIT_SECONDS = 30;
-
-function shuffleArray<T>(items: T[]): T[] {
-  const copied = [...items];
-
-  for (let i = copied.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copied[i], copied[j]] = [copied[j], copied[i]];
-  }
-
-  return copied;
-}
-
-function createChoices(currentGift: Gift, allGifts: Gift[]): number[] {
-  const wrongChoices = Array.from(
-    new Set(
-      allGifts
-        .filter((gift) => gift.id !== currentGift.id)
-        .map((gift) => gift.coin)
-        .filter((coin) => coin !== currentGift.coin)
-    )
-  );
-
-  const selectedWrongChoices = shuffleArray(wrongChoices).slice(0, 3);
-  const choices = [...selectedWrongChoices, currentGift.coin];
-
-  return shuffleArray(choices);
-}
-
-function getChoiceButtonClassName(
-  choice: number,
-  selectedChoice: number | null,
-  correctCoin: number,
-  isAnswered: boolean
-): string {
-  const baseClassName =
-    "rounded-2xl border px-5 py-4 text-left text-base font-medium transition";
-
-  if (!isAnswered) {
-    return `${baseClassName} border-gray-300 bg-white text-gray-900 hover:bg-gray-50 hover:border-gray-400`;
-  }
-
-  if (choice === correctCoin) {
-    return `${baseClassName} border-green-600 bg-green-100 text-green-900`;
-  }
-
-  if (choice === selectedChoice && choice !== correctCoin) {
-    return `${baseClassName} border-red-600 bg-red-100 text-red-900`;
-  }
-
-  return `${baseClassName} border-gray-200 bg-gray-100 text-gray-500`;
-}
-
-function getResultBoxClassName(isCorrect: boolean): string {
-  if (isCorrect) {
-    return "mt-6 rounded-2xl border border-green-600 bg-green-50 p-5 text-green-900";
-  }
-
-  return "mt-6 rounded-2xl border border-red-600 bg-red-50 p-5 text-red-900";
-}
-
-function isWithinTolerance(
-  answer: number,
-  correct: number,
-  toleranceRate: number
-): boolean {
-  const margin = correct * toleranceRate;
-  return Math.abs(answer - correct) <= margin;
-}
-
-function GamePageContent() {
+function GameSession({
+  settings,
+  platform,
+}: {
+  settings: QuizSettings;
+  platform: QuizPlatform;
+}) {
   const router = useRouter();
-  const searchParams = useSearchParams();
-
-  const playModeParam = (searchParams.get("playMode") ?? "normal") as PlayMode;
-  const requestedCount = Number(searchParams.get("count") ?? 5);
-  const showNameParam = searchParams.get("showName") ?? "true";
-  const modeParam = (searchParams.get("mode") ?? "multiple") as GameMode;
-  const allowToleranceParam = searchParams.get("allowTolerance") ?? "true";
-  const timeLimitParam = searchParams.get("timeLimit") ?? "true";
-
-  const playMode: PlayMode = playModeParam === "streak" ? "streak" : "normal";
-  const questionCount =
-    Number.isNaN(requestedCount) || requestedCount <= 0 ? 5 : requestedCount;
-
-  const showGiftName = playMode === "streak" ? true : showNameParam === "true";
-  const gameMode: GameMode =
-    playMode === "streak"
-      ? "input"
-      : modeParam === "input"
-        ? "input"
-        : "multiple";
-  const allowTolerance =
-    playMode === "streak" ? true : allowToleranceParam === "true";
-  const timeLimitEnabled =
-    playMode === "streak" ? true : timeLimitParam === "true";
-
-  const [gameGifts, setGameGifts] = useState<Gift[]>([]);
-  const [choices, setChoices] = useState<number[]>([]);
-  const [isReady, setIsReady] = useState(false);
-
-  const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
-  const [correctCount, setCorrectCount] = useState(0);
-  const [streakCount, setStreakCount] = useState(0);
-  const [isAnswered, setIsAnswered] = useState(false);
-  const [resultMessage, setResultMessage] = useState("");
-  const [selectedChoice, setSelectedChoice] = useState<number | null>(null);
-  const [inputAnswer, setInputAnswer] = useState("");
-  const [timeLeft, setTimeLeft] = useState(TIME_LIMIT_SECONDS);
-
-  const currentGift = gameGifts[currentQuestionIndex];
+  const [questions] = useState(() => createQuestions(platform, settings));
+  const [index, setIndex] = useState(0);
+  const [correct, setCorrect] = useState(0);
+  const [input, setInput] = useState("");
+  const [error, setError] = useState("");
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [deadline, setDeadline] = useState(
+    () => Date.now() + platform.rules.timeLimitSeconds * 1000,
+  );
+  const [timeLeft, setTimeLeft] = useState(platform.rules.timeLimitSeconds);
+  const question = questions[index];
+  const tolerance =
+    settings.allowTolerance && settings.mode === "input"
+      ? platform.rules.toleranceRate
+      : 0;
+  const finished = index === questions.length - 1;
 
   useEffect(() => {
-    const nextGameGifts =
-      playMode === "streak"
-        ? shuffleArray(gifts)
-        : shuffleArray(gifts).slice(0, questionCount);
-
-    setGameGifts(nextGameGifts);
-    setCurrentQuestionIndex(0);
-    setCorrectCount(0);
-    setStreakCount(0);
-    setIsAnswered(false);
-    setResultMessage("");
-    setSelectedChoice(null);
-    setInputAnswer("");
-    setTimeLeft(TIME_LIMIT_SECONDS);
-    setIsReady(true);
-  }, [playMode, questionCount]);
-
-  useEffect(() => {
-    if (!currentGift) {
-      setChoices([]);
-      return;
-    }
-
-    if (gameMode === "multiple") {
-      setChoices(createChoices(currentGift, gifts));
-    } else {
-      setChoices([]);
-    }
-  }, [currentGift, gameMode]);
-
-  const currentInputNumber =
-    inputAnswer.trim() === "" ? null : Number(inputAnswer);
-
-  const isCurrentAnswerCorrect =
-    gameMode === "multiple"
-      ? isAnswered && selectedChoice === currentGift?.coin
-      : isAnswered &&
-        currentInputNumber !== null &&
-        currentGift !== undefined &&
-        (allowTolerance
-          ? isWithinTolerance(currentInputNumber, currentGift.coin, TOLERANCE_RATE)
-          : currentInputNumber === currentGift.coin);
-
-  useEffect(() => {
-    if (!timeLimitEnabled || isAnswered || !currentGift || !isReady) {
-      return;
-    }
-
-    const timerId = window.setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(timerId);
-          setResultMessage(
-            `時間切れ。不正解です。正解は ${currentGift.coin} コインです。`
-          );
-          setIsAnswered(true);
-          return 0;
-        }
-
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => {
-      window.clearInterval(timerId);
-    };
-  }, [timeLimitEnabled, isAnswered, currentGift, isReady]);
-
-  const finishGame = () => {
-    const totalForResult =
-      playMode === "streak" ? streakCount + (isCurrentAnswerCorrect ? 0 : 1) : gameGifts.length;
-
-    router.push(
-      `/result?playMode=${playMode}&correct=${correctCount}&total=${totalForResult}&count=${questionCount}&showName=${showGiftName}&mode=${gameMode}&allowTolerance=${allowTolerance}&timeLimit=${timeLimitEnabled}&streak=${streakCount}`
-    );
-  };
-
-  const handleSelectChoice = (selectedCoin: number) => {
-    if (isAnswered || !currentGift) {
-      return;
-    }
-
-    setSelectedChoice(selectedCoin);
-
-    const isCorrect = selectedCoin === currentGift.coin;
-
-    if (isCorrect) {
-      setCorrectCount((prev) => prev + 1);
-      if (playMode === "streak") {
-        setStreakCount((prev) => prev + 1);
-      }
-      setResultMessage("正解です。");
-    } else {
-      setResultMessage(`不正解です。正解は ${currentGift.coin} コインです。`);
-    }
-
-    setIsAnswered(true);
-  };
-
-  const handleSubmitInputAnswer = () => {
-    if (isAnswered || !currentGift) {
-      return;
-    }
-
-    if (inputAnswer.trim() === "") {
-      setResultMessage("コイン数を入力してください。");
-      return;
-    }
-
-    const answerNumber = Number(inputAnswer);
-
-    if (Number.isNaN(answerNumber)) {
-      setResultMessage("数値を入力してください。");
-      return;
-    }
-
-    const isCorrect = allowTolerance
-      ? isWithinTolerance(answerNumber, currentGift.coin, TOLERANCE_RATE)
-      : answerNumber === currentGift.coin;
-
-    if (isCorrect) {
-      setCorrectCount((prev) => prev + 1);
-      if (playMode === "streak") {
-        setStreakCount((prev) => prev + 1);
-      }
-
-      if (allowTolerance && answerNumber !== currentGift.coin) {
-        const minValue = Math.ceil(currentGift.coin * (1 - TOLERANCE_RATE));
-        const maxValue = Math.floor(currentGift.coin * (1 + TOLERANCE_RATE));
-        setResultMessage(
-          `正解です。正解は ${currentGift.coin} コインです。許容範囲（${minValue}〜${maxValue} コイン）内です。`
+    if (!settings.timeLimit || outcome || !question) return;
+    const timer = window.setInterval(() => {
+      const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setTimeLeft(seconds);
+      if (seconds === 0)
+        setOutcome(
+          (previous) =>
+            previous ?? { correct: false, value: null, timedOut: true },
         );
-      } else {
-        setResultMessage("正解です。");
-      }
-    } else {
-      if (allowTolerance) {
-        const minValue = Math.ceil(currentGift.coin * (1 - TOLERANCE_RATE));
-        const maxValue = Math.floor(currentGift.coin * (1 + TOLERANCE_RATE));
-        setResultMessage(
-          `不正解です。正解は ${currentGift.coin} コインです。正解範囲は ${minValue}〜${maxValue} コインです。`
-        );
-      } else {
-        setResultMessage(`不正解です。正解は ${currentGift.coin} コインです。`);
-      }
-    }
+    }, 150);
+    return () => window.clearInterval(timer);
+  }, [deadline, settings.timeLimit, outcome, question]);
 
-    setIsAnswered(true);
-  };
-
-  const handleNextQuestion = () => {
-    if (playMode === "streak" && !isCurrentAnswerCorrect) {
-      finishGame();
+  function answer(value: number) {
+    if (outcome) return;
+    // Event handler only: reject answers submitted after the deadline between timer ticks.
+    // eslint-disable-next-line react-hooks/purity
+    if (settings.timeLimit && Date.now() >= deadline) {
+      setTimeLeft(0);
+      setOutcome({ correct: false, value: null, timedOut: true });
       return;
     }
+    const right = isCorrectAnswer(value, question.gift, tolerance);
+    setOutcome({ correct: right, value, timedOut: false });
+    if (right) setCorrect((previous) => previous + 1);
+    setError("");
+  }
 
-    const nextIndex = currentQuestionIndex + 1;
-
-    if (nextIndex >= gameGifts.length) {
-      finishGame();
+  function next() {
+    if (!outcome) return;
+    if (finished) {
+      router.push(
+        `/result?${settingsQuery(settings)}&correct=${correct}&total=${index + 1}`,
+      );
       return;
     }
+    setIndex(index + 1);
+    setInput("");
+    setError("");
+    setOutcome(null);
+    setTimeLeft(platform.rules.timeLimitSeconds);
+    setDeadline(Date.now() + platform.rules.timeLimitSeconds * 1000);
+  }
 
-    setCurrentQuestionIndex(nextIndex);
-    setIsAnswered(false);
-    setResultMessage("");
-    setSelectedChoice(null);
-    setInputAnswer("");
-    setTimeLeft(TIME_LIMIT_SECONDS);
-  };
-
-  if (!isReady || gameGifts.length === 0 || !currentGift) {
+  if (!question)
     return (
-      <main className="min-h-screen bg-gray-50 px-6 py-10">
-        <div className="mx-auto max-w-3xl rounded-3xl border bg-white p-8 shadow-sm">
-          <p className="text-gray-700">読み込み中です。</p>
-        </div>
+      <main className="page-shell loading-page">
+        <h1>ギフトの準備中です</h1>
+        <p>この媒体にはまだ出題できるギフトがありません。</p>
+        <Link className="button button-dark" href="/">
+          トップへ戻る
+        </Link>
       </main>
     );
-  }
 
   return (
-    <main className="min-h-screen bg-gray-50 px-6 py-10">
-      <div className="mx-auto max-w-3xl rounded-3xl border bg-white p-8 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-sm font-medium text-gray-500">ゲーム中</p>
-            <h1 className="mt-1 text-2xl font-bold text-gray-900">
-              {playMode === "streak" ? "連続チャレンジモード" : "このギフトのコイン数は？"}
-            </h1>
-          </div>
+    <main className="page-shell play-page">
+      <div className="play-topbar">
+        <Link href="/" className="back-link">
+          ← トップへ戻る
+        </Link>
+        <span className="platform-badge">{platform.id === "tiktok" ? "♪ " : ""}{platform.name}</span>
+      </div>
+      <div className="play-heading">
+        <div>
+          <h1>
+            このギフト、<span>いくら？</span>
+          </h1>
+        </div>
+        <div className="question-counter">
 
-          <div className="flex flex-wrap items-center gap-3">
-            {playMode === "normal" ? (
-              <div className="rounded-full border bg-gray-50 px-4 py-2 text-sm font-medium text-gray-700">
-                問題 {currentQuestionIndex + 1} / {gameGifts.length}
-              </div>
-            ) : (
-              <div className="rounded-full border bg-gray-50 px-4 py-2 text-sm font-medium text-gray-700">
-                連続正解数 {streakCount}
-              </div>
-            )}
+              <strong>{String(index + 1).padStart(2, "0")}</strong>
+              <span>/ {String(questions.length).padStart(2, "0")}</span>
 
-            <div className="rounded-full border bg-gray-50 px-4 py-2 text-sm font-medium text-gray-700">
-              {gameMode === "multiple" ? "4択" : "自由入力"}
-            </div>
+        </div>
+      </div>
 
-            {gameMode === "input" && allowTolerance && (
-              <div className="rounded-full border bg-gray-50 px-4 py-2 text-sm font-medium text-gray-700">
-                ±10%
-              </div>
-            )}
-
-            {timeLimitEnabled && (
-              <div
-                className={`rounded-full border px-4 py-2 text-sm font-medium ${
-                  timeLeft <= 5
-                    ? "border-red-300 bg-red-50 text-red-700"
-                    : "bg-gray-50 text-gray-700"
-                }`}
+        <div
+          className="progress-track"
+          role="progressbar"
+          aria-label="出題の進捗"
+          aria-valuenow={index + 1}
+          aria-valuemin={0}
+          aria-valuemax={questions.length}
+        >
+          <span
+            style={{ width: `${((index + 1) / questions.length) * 100}%` }}
+          />
+        </div>
+      <div className="play-grid">
+        <section className="gift-stage" aria-label="出題ギフト">
+          <div className="stage-top">
+            {settings.timeLimit && (
+              <span
+                className={`timer ${timeLeft <= 5 ? "urgent" : ""}`}
+                role="timer"
+                aria-label={`残り${timeLeft}秒`}
               >
-                残り {timeLeft} 秒
-              </div>
+                <span aria-hidden="true">◷</span> {timeLeft}
+                <small>秒</small>
+              </span>
             )}
-
-            <Link
-              href="/"
-              className="rounded-full border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-800 transition hover:bg-gray-50"
-            >
-              トップへ戻る
-            </Link>
           </div>
-        </div>
-
-        <div className="mt-8 rounded-3xl border bg-gray-50 p-8 text-center">
-          <p className="text-sm font-medium text-gray-500">ギフト</p>
-
-          <div className="mt-5 flex justify-center">
-            <div className="flex h-48 w-48 items-center justify-center rounded-2xl bg-white p-4 shadow-sm">
-              <img
-                src={`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}${currentGift.imageUrl}`}
-                alt={currentGift.name}
-                className="max-h-full max-w-full object-contain"
-              />
+          <div className="gift-pedestal">
+            <GiftImage
+              gift={question.gift}
+              hiddenName={!settings.showName && !outcome}
+              size={200}
+            />
+          </div>
+          <p className="gift-stage-caption">
+            {settings.showName || outcome
+              ? question.gift.name
+              : "ギフト名は非表示"}
+          </p>
+          <span className="stage-unit">
+            ??? <small>{platform.unit}</small>
+          </span>
+          <span className="stage-decoration" aria-hidden="true">
+            ✳
+          </span>
+        </section>
+        <section className="answer-panel" aria-labelledby="answer-title">
+          <div className="answer-heading">
+            <h2 id="answer-title">
+              {settings.mode === "multiple"
+                ? "正解を選んでください。"
+                : `${platform.unit}数を入力してください。`}
+            </h2>
+            {settings.mode === "input" && tolerance > 0 && (
+              <p className="muted small">誤差±{tolerance * 100}%まで正解</p>
+            )}
+          </div>
+          {settings.mode === "multiple" ? (
+            <div className="answer-choices">
+              {question.choices.map((value, choiceIndex) => {
+                const isRight = value === question.gift.value;
+                const selectedWrong = outcome?.value === value && !isRight;
+                return (
+                  <button
+                    type="button"
+                    key={value}
+                    disabled={!!outcome}
+                    onClick={() => answer(value)}
+                    className={`answer-choice ${outcome ? (isRight ? "correct" : selectedWrong ? "wrong" : "unselected") : ""}`}
+                  >
+                    <span className="choice-letter">{"ABCD"[choiceIndex]}</span>
+                    <span>
+                      <strong>{value.toLocaleString()}</strong>
+                      <small>{platform.unit}</small>
+                    </span>
+                    <span className="choice-status" aria-hidden="true">
+                      {outcome && isRight ? "✓" : selectedWrong ? "×" : "↗"}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
-          </div>
-
-          {showGiftName ? (
-            <p className="mt-5 text-3xl font-bold text-gray-900">{currentGift.name}</p>
           ) : (
-            <p className="mt-5 text-sm font-medium text-gray-500">ギフト名は非表示です</p>
-          )}
-        </div>
-
-        {gameMode === "multiple" ? (
-          <div className="mt-8">
-            <p className="text-sm font-medium text-gray-700">選択肢</p>
-
-            <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              {choices.map((choice) => (
-                <button
-                  key={`${currentQuestionIndex}-${choice}`}
-                  onClick={() => handleSelectChoice(choice)}
-                  disabled={isAnswered}
-                  className={getChoiceButtonClassName(
-                    choice,
-                    selectedChoice,
-                    currentGift.coin,
-                    isAnswered
-                  )}
-                >
-                  <span className="block text-sm text-gray-500">コイン数</span>
-                  <span className="mt-1 block text-lg font-bold">{choice} コイン</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : (
-          <div className="mt-8">
-            <div className="flex items-center justify-between gap-4">
-              <p className="text-sm font-medium text-gray-700">コイン数を入力</p>
-              {allowTolerance && (
-                <span className="rounded-full border bg-gray-50 px-4 py-2 text-xs text-gray-700">
-                  誤差許容: ±10%
-                </span>
-              )}
-            </div>
-
-            <div className="mt-4 rounded-2xl border bg-gray-50 p-6">
-              <input
-                type="number"
-                value={inputAnswer}
-                onChange={(e) => setInputAnswer(e.target.value)}
-                disabled={isAnswered}
-                placeholder="例: 100"
-                className="w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-base outline-none transition focus:border-gray-500 disabled:bg-gray-100"
-              />
-
-              {!isAnswered && (
-                <button
-                  onClick={handleSubmitInputAnswer}
-                  className="mt-4 rounded-xl bg-black px-5 py-3 text-sm font-medium text-white transition hover:opacity-90"
-                >
-                  回答する
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {resultMessage !== "" && (
-          <div className={getResultBoxClassName(isCurrentAnswerCorrect)}>
-            <p className="text-base font-semibold">{resultMessage}</p>
-
-            {!showGiftName && (
-              <p className="mt-2 text-sm">
-                ギフト名: <span className="font-semibold">{currentGift.name}</span>
-              </p>
-            )}
-          </div>
-        )}
-
-        <div className="mt-8 flex items-center justify-between gap-4">
-          <div className="rounded-xl border bg-gray-50 px-4 py-3 text-sm text-gray-700">
-            {playMode === "streak" ? (
-              <>
-                現在の連続正解数: <span className="font-bold text-gray-900">{streakCount}</span>
-              </>
-            ) : (
-              <>
-                現在の正解数: <span className="font-bold text-gray-900">{correctCount}</span>
-              </>
-            )}
-          </div>
-
-          {isAnswered && (
-            <button
-              onClick={handleNextQuestion}
-              className="rounded-xl bg-black px-5 py-3 text-sm font-medium text-white transition hover:opacity-90"
+            <form
+              className="answer-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (
+                  !input.trim() ||
+                  !Number.isFinite(Number(input)) ||
+                  Number(input) < 0
+                ) {
+                  setError("0以上の数字を入力してください。");
+                  return;
+                }
+                answer(Number(input));
+              }}
             >
-              {playMode === "streak" && !isCurrentAnswerCorrect
-                ? "結果を見る"
-                : currentQuestionIndex + 1 >= gameGifts.length
-                  ? "結果を見る"
-                  : "次の問題へ"}
-            </button>
+              <label htmlFor="coin-answer">あなたの予想</label>
+              <div className="input-with-unit">
+                <input
+                  id="coin-answer"
+                  type="number"
+                  min="0"
+                  step="any"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder="例：100"
+                  value={input}
+                  onChange={(event) => setInput(event.target.value)}
+                  disabled={!!outcome}
+                  aria-describedby={error ? "answer-error" : undefined}
+                />
+                <span>{platform.unit}</span>
+              </div>
+              {error && (
+                <p id="answer-error" className="input-error" role="alert">
+                  {error}
+                </p>
+              )}
+              {!outcome && (
+                <button type="submit" className="button button-dark">
+                  この答えで決定 <Arrow />
+                </button>
+              )}
+            </form>
           )}
-        </div>
+          {outcome && (
+            <div
+              className={`answer-feedback ${outcome.correct ? "correct" : "wrong"}`}
+              role="status"
+            >
+              <span className="feedback-symbol">
+                {outcome.correct ? "✓" : "×"}
+              </span>
+              <div>
+                <strong>
+                  {outcome.timedOut
+                    ? "時間切れ"
+                    : outcome.correct
+                      ? "正解"
+                      : "不正解"}
+                </strong>
+                <p>
+                  正解は{" "}
+                  <b>
+                    {question.gift.value.toLocaleString()} {platform.unit}
+                  </b>
+                </p>
+                {tolerance > 0 && (
+                  <small>
+                    許容範囲：
+                    {Math.ceil(
+                      question.gift.value * (1 - tolerance),
+                    ).toLocaleString()}
+                    〜
+                    {Math.floor(
+                      question.gift.value * (1 + tolerance),
+                    ).toLocaleString()}{" "}
+                    {platform.unit}
+                  </small>
+                )}
+              </div>
+            </div>
+          )}
+          <div className="answer-bottom">
+            <span className="small muted">
+              現在の正解数 <b>{correct}</b>
+            </span>
+            {outcome ? (
+              <button
+                type="button"
+                className="button button-dark next-button"
+                onClick={next}
+              >
+                {finished ? "結果を見る" : "次の問題へ"} <Arrow />
+              </button>
+            ) : null}
+          </div>
+        </section>
       </div>
     </main>
   );
 }
 
+function GamePageContent() {
+  const params = useSearchParams();
+  const platform = getPlatform(params.get("platform"));
+  const settings = readSettings(
+    new URLSearchParams(params.toString()),
+    platform,
+  );
+  const mounted = useSyncExternalStore(
+    subscribe,
+    clientSnapshot,
+    serverSnapshot,
+  );
+  if (!mounted) return <LoadingQuiz />;
+  return (
+    <GameSession
+      key={settingsQuery(settings)}
+      settings={settings}
+      platform={platform}
+    />
+  );
+}
+
 export default function GamePage() {
   return (
-    <Suspense
-      fallback={
-        <main className="min-h-screen bg-gray-50 px-6 py-10">
-          <div className="mx-auto max-w-3xl rounded-3xl border bg-white p-8 shadow-sm">
-            <p className="text-gray-700">読み込み中です。</p>
-          </div>
-        </main>
-      }
-    >
+    <Suspense fallback={<LoadingQuiz />}>
       <GamePageContent />
     </Suspense>
   );
