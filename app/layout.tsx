@@ -20,10 +20,7 @@ export default function RootLayout({
         <div className="app-layout">
           <header className="site-header">
             <Link href="/" className="brand" aria-label="GIFT COIN QUIZ トップ">
-              <span>
-                GIFT COIN<span className="brand-light">QUIZ</span>
-                <span className="brand-dot">.</span>
-              </span>
+              <span>GIFT COIN QUIZ.</span>
             </Link>
           </header>
           <div id="main-content" className="app-main">

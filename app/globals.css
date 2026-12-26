@@ -143,13 +143,6 @@ svg {
   font-weight: normal;
   line-height: 1;
 }
-.brand-light {
-  font-weight: 400;
-  margin-left: 5px;
-}
-.brand-dot {
-  color: var(--green);
-}
 .header-description {
   font-size: 12px;
   letter-spacing: 0.04em;
