@@ -4,7 +4,26 @@ import Image from "next/image";
 import { assetUrl } from "@/lib/quiz";
 import type { Metadata } from "next";
 
+const siteUrl = "https://miso-eg.github.io/gift-coin-game/";
+const thumbnailUrl = `${siteUrl}images/gift-coin-quiz-ogp-v1.png`;
+
 export const metadata: Metadata = {
+  metadataBase: new URL(siteUrl),
+  openGraph: {
+    type: "website",
+    locale: "ja_JP",
+    url: siteUrl,
+    siteName: "GIFT COIN QUIZ",
+    title: "GIFT COIN QUIZ",
+    description: "配信ギフトのコイン数を当てるクイズゲーム。",
+    images: [{ url: thumbnailUrl, width: 1200, height: 630, alt: "GIFT COIN QUIZ — コインを持って考えるうさぎ" }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "GIFT COIN QUIZ",
+    description: "配信ギフトのコイン数を当てるクイズゲーム。",
+    images: [thumbnailUrl],
+  },
   title: "GIFT COIN QUIZ | ギフトコイン当てゲーム",
   description:
     "配信ギフトの価値を当てるクイズゲーム。4択・自由入力で、ギフトのコイン数を当てよう。",
