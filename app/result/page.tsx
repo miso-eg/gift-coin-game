@@ -35,7 +35,6 @@ function ResultContent() {
           <div className="result-emblem">
             <span>評価</span>
             <strong>{grade}</strong>
-            <i aria-hidden="true">✳</i>
           </div>
           <h1>結果</h1>
           <div className="result-stats">

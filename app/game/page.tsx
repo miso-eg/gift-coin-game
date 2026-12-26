@@ -163,9 +163,6 @@ function GameSession({
           <span className="stage-unit">
             ??? <small>{platform.unit}</small>
           </span>
-          <span className="stage-decoration" aria-hidden="true">
-            ✳
-          </span>
         </section>
         <section className="answer-panel" aria-labelledby="answer-title">
           <div className="answer-heading">
