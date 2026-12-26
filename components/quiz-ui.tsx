@@ -1,7 +1,6 @@
 import Image from "next/image";
-import type { QuizSettings } from "@/lib/quiz";
-import { getDifficulty, assetUrl } from "@/lib/quiz";
-import type { QuizGift, QuizPlatform } from "@/types/platform";
+import { assetUrl } from "@/lib/quiz";
+import type { QuizGift } from "@/types/platform";
 
 export function Arrow() {
   return (
@@ -41,57 +40,6 @@ export function GiftImage({
       unoptimized
       className="gift-image"
     />
-  );
-}
-
-export function SettingsSummary({
-  settings,
-  platform,
-}: {
-  settings: QuizSettings;
-  platform: QuizPlatform;
-}) {
-  return (
-    <dl className="settings-summary">
-      <div>
-        <dt>ギフト設定</dt>
-        <dd>{platform.name}</dd>
-      </div>
-      <div>
-        <dt>難易度</dt>
-        <dd>{getDifficulty(settings.difficulty).label}</dd>
-      </div>
-      <div>
-        <dt>問題数</dt>
-        <dd>{settings.count}問</dd>
-      </div>
-      <div>
-        <dt>回答形式</dt>
-        <dd>{settings.mode === "input" ? "自由入力" : "4択"}</dd>
-      </div>
-      <div>
-        <dt>ギフト名</dt>
-        <dd>{settings.showName ? "表示する" : "回答後に表示"}</dd>
-      </div>
-      <div>
-        <dt>誤差許容</dt>
-        <dd>
-          {settings.mode === "input"
-            ? settings.allowTolerance
-              ? `±${platform.rules.toleranceRate * 100}%`
-              : "なし"
-            : "使用しない"}
-        </dd>
-      </div>
-      <div>
-        <dt>制限時間</dt>
-        <dd>
-          {settings.timeLimit
-            ? `1問 ${platform.rules.timeLimitSeconds}秒`
-            : "なし"}
-        </dd>
-      </div>
-    </dl>
   );
 }
 

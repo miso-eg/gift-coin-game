@@ -6,11 +6,12 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { getPlatform } from "@/data/platforms";
 import {
   createQuestions,
+  encodeAnswers,
   isCorrectAnswer,
   readSettings,
   settingsQuery,
 } from "@/lib/quiz";
-import type { QuizSettings } from "@/lib/quiz";
+import type { QuizAnswer, QuizSettings } from "@/lib/quiz";
 import type { QuizPlatform } from "@/types/platform";
 import { Arrow, GiftImage, LoadingQuiz } from "@/components/quiz-ui";
 
@@ -29,6 +30,7 @@ function GameSession({
   const router = useRouter();
   const [questions] = useState(() => createQuestions(platform, settings));
   const [index, setIndex] = useState(0);
+  const [answers, setAnswers] = useState<QuizAnswer[]>([]);
   const [correct, setCorrect] = useState(0);
   const [input, setInput] = useState("");
   const [error, setError] = useState("");
@@ -75,12 +77,23 @@ function GameSession({
 
   function next() {
     if (!outcome) return;
+    const completed = [
+      ...answers,
+      {
+        giftId: question.gift.id,
+        value: outcome.value,
+        timedOut: outcome.timedOut,
+      },
+    ];
     if (finished) {
-      router.push(
-        `/result?${settingsQuery(settings)}&correct=${correct}&total=${index + 1}`,
-      );
+      const params = new URLSearchParams(settingsQuery(settings));
+      params.set("correct", String(correct));
+      params.set("total", String(completed.length));
+      params.set("answers", encodeAnswers(completed));
+      router.push(`/result?${params.toString()}`);
       return;
     }
+    setAnswers(completed);
     setIndex(index + 1);
     setInput("");
     setError("");
@@ -106,7 +119,10 @@ function GameSession({
         <Link href="/" className="back-link">
           ← トップへ戻る
         </Link>
-        <span className="platform-badge">{platform.id === "tiktok" ? "♪ " : ""}{platform.name}</span>
+        <span className="platform-badge">
+          {platform.id === "tiktok" ? "♪ " : ""}
+          {platform.name}
+        </span>
       </div>
       <div className="play-heading">
         <div>
@@ -115,25 +131,21 @@ function GameSession({
           </h1>
         </div>
         <div className="question-counter">
-
-              <strong>{String(index + 1).padStart(2, "0")}</strong>
-              <span>/ {String(questions.length).padStart(2, "0")}</span>
-
+          <strong>{String(index + 1).padStart(2, "0")}</strong>
+          <span>/ {String(questions.length).padStart(2, "0")}</span>
         </div>
       </div>
 
-        <div
-          className="progress-track"
-          role="progressbar"
-          aria-label="出題の進捗"
-          aria-valuenow={index + 1}
-          aria-valuemin={0}
-          aria-valuemax={questions.length}
-        >
-          <span
-            style={{ width: `${((index + 1) / questions.length) * 100}%` }}
-          />
-        </div>
+      <div
+        className="progress-track"
+        role="progressbar"
+        aria-label="出題の進捗"
+        aria-valuenow={index + 1}
+        aria-valuemin={0}
+        aria-valuemax={questions.length}
+      >
+        <span style={{ width: `${((index + 1) / questions.length) * 100}%` }} />
+      </div>
       <div className="play-grid">
         <section className="gift-stage" aria-label="出題ギフト">
           <div className="stage-top">
