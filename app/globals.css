@@ -1875,3 +1875,6 @@ svg {
  .difficulty-guide h2 { font-size: 18px; margin-bottom: 14px; }
  .difficulty-table th, .difficulty-table td { padding: 14px 16px; }
 }
+
+.brand-icon { width: 34px; height: 34px; flex-shrink: 0; }
+@media(max-width:720px) { .brand-icon { width: 28px; height: 28px; } }

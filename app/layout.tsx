@@ -1,5 +1,7 @@
 import "./globals.css";
 import Link from "next/link";
+import Image from "next/image";
+import { assetUrl } from "@/lib/quiz";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
@@ -20,6 +22,7 @@ export default function RootLayout({
         <div className="app-layout">
           <header className="site-header">
             <Link href="/" className="brand" aria-label="GIFT COIN QUIZ トップ">
+              <Image src={assetUrl("/quiz-icon.svg")} alt="" aria-hidden="true" width={34} height={34} unoptimized className="brand-icon" />
               <span>GIFT COIN QUIZ.</span>
             </Link>
           </header>
