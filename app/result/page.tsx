@@ -63,6 +63,14 @@ function ResultContent() {
           ))}
         </div>
       </section>
+      {settings.stopOnWrong && results?.some((result) => !result.correct) && (
+        <p role="status">
+          {results.at(-1)?.timedOut
+            ? "時間切れのため終了しました。"
+            : "不正解のため終了しました。"}
+          （{results.length} / {settings.count}問）
+        </p>
+      )}
       <section
         className="question-review"
         aria-labelledby="question-review-title"

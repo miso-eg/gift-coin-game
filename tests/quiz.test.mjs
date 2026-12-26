@@ -48,7 +48,7 @@ const platforms = [
 const expected = [
   ["easy", 5, "multiple", true, false, "かんたん"],
   ["normal", 10, "multiple", true, true, "ふつう"],
-  ["hard", 20, "multiple", false, true, "むずかしい"],
+  ["hard", 20, "input", false, true, "むずかしい"],
   ["oni", 20, "input", false, true, "おに"],
 ];
 for (const [difficulty, count, mode, showName, timeLimit, label] of expected) {
@@ -63,6 +63,7 @@ for (const [difficulty, count, mode, showName, timeLimit, label] of expected) {
       assert.equal(settings.mode, mode);
       assert.equal(settings.showName, showName);
       assert.equal(settings.timeLimit, timeLimit);
+      assert.equal(settings.stopOnWrong, difficulty === "oni");
       assert.equal(rules.getDifficulty(difficulty).label, label);
       const deck = rules.createQuestions(platform, settings);
       assert.equal(deck.length, count);
@@ -90,7 +91,7 @@ test("difficulty controls all options even if old URL parameters conflict", () =
     platforms[0],
   );
   assert.equal(settings.count, 20);
-  assert.equal(settings.mode, "multiple");
+  assert.equal(settings.mode, "input");
   assert.equal(settings.showName, false);
   assert.equal(settings.timeLimit, true);
   assert.equal(
@@ -196,7 +197,7 @@ test("answer review preserves every gift and answer across URL round trips on bo
 test("review distinguishes wrong answers, timeouts and tolerance-correct free input", () => {
   for (const platform of platforms) {
     const settings = rules.readSettings(
-      new URLSearchParams("difficulty=oni"),
+      new URLSearchParams("difficulty=hard"),
       platform,
     );
     const answers = platform.gifts
@@ -275,4 +276,69 @@ test("review rejects answers belonging to another gift platform", () => {
     ),
     null,
   );
+});
+
+test("oni accepts only a completed clear or history ending at the first failure", () => {
+  for (const platform of platforms) {
+    const oni = rules.readSettings(
+      new URLSearchParams("difficulty=oni"),
+      platform,
+    );
+    const hard = rules.readSettings(
+      new URLSearchParams("difficulty=hard"),
+      platform,
+    );
+    const answers = platform.gifts
+      .slice(0, 20)
+      .map((gift) => ({ giftId: gift.id, value: gift.value, timedOut: false }));
+    for (const length of [1, 3, 20]) {
+      for (const timedOut of [false, true]) {
+        const stopped = answers.slice(0, length);
+        stopped[length - 1] = {
+          ...stopped[length - 1],
+          value: timedOut ? null : 0,
+          timedOut,
+        };
+        const results = rules.readQuestionResults(
+          rules.encodeAnswers(stopped),
+          platform,
+          oni,
+        );
+        assert.equal(results.length, length);
+        assert.equal(
+          results.filter((result) => result.correct).length,
+          length - 1,
+        );
+        assert.equal(results.at(-1).timedOut, timedOut);
+        if (length < 20)
+          assert.equal(
+            rules.readQuestionResults(
+              rules.encodeAnswers(stopped),
+              platform,
+              hard,
+            ),
+            null,
+          );
+      }
+    }
+    assert.equal(
+      rules.readQuestionResults(
+        rules.encodeAnswers(answers.slice(0, 3)),
+        platform,
+        oni,
+      ),
+      null,
+    );
+    const continued = [...answers];
+    continued[0] = { ...continued[0], value: 0 };
+    assert.equal(
+      rules.readQuestionResults(rules.encodeAnswers(continued), platform, oni),
+      null,
+    );
+    assert.equal(
+      rules.readQuestionResults(rules.encodeAnswers(answers), platform, oni)
+        .length,
+      20,
+    );
+  }
 });

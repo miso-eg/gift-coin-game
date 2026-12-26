@@ -20,6 +20,18 @@ const clientSnapshot = () => true;
 const serverSnapshot = () => false;
 type Outcome = { correct: boolean; value: number | null; timedOut: boolean };
 
+function resultUrl(
+  settings: QuizSettings,
+  answers: QuizAnswer[],
+  correct: number,
+) {
+  const params = new URLSearchParams(settingsQuery(settings));
+  params.set("correct", String(correct));
+  params.set("total", String(answers.length));
+  params.set("answers", encodeAnswers(answers));
+  return `/result?${params.toString()}`;
+}
+
 function GameSession({
   settings,
   platform,
@@ -60,6 +72,25 @@ function GameSession({
     return () => window.clearInterval(timer);
   }, [deadline, settings.timeLimit, outcome, question]);
 
+  useEffect(() => {
+    if (!settings.stopOnWrong || !outcome || outcome.correct || !question)
+      return;
+    router.push(
+      resultUrl(
+        settings,
+        [
+          ...answers,
+          {
+            giftId: question.gift.id,
+            value: outcome.value,
+            timedOut: outcome.timedOut,
+          },
+        ],
+        correct,
+      ),
+    );
+  }, [settings, outcome, question, router, answers, correct]);
+
   function answer(value: number) {
     if (outcome) return;
     // Event handler only: reject answers submitted after the deadline between timer ticks.
@@ -86,11 +117,7 @@ function GameSession({
       },
     ];
     if (finished) {
-      const params = new URLSearchParams(settingsQuery(settings));
-      params.set("correct", String(correct));
-      params.set("total", String(completed.length));
-      params.set("answers", encodeAnswers(completed));
-      router.push(`/result?${params.toString()}`);
+      router.push(resultUrl(settings, completed, correct));
       return;
     }
     setAnswers(completed);
@@ -299,7 +326,7 @@ function GameSession({
             <span className="small muted">
               現在の正解数 <b>{correct}</b>
             </span>
-            {outcome ? (
+            {outcome && !(settings.stopOnWrong && !outcome.correct) ? (
               <button
                 type="button"
                 className="button button-dark next-button"

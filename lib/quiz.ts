@@ -21,7 +21,7 @@ export const difficulties = [
     id: "hard",
     label: "むずかしい",
     count: 20,
-    mode: "multiple",
+    mode: "input",
     showName: false,
     timeLimit: true,
   },
@@ -44,6 +44,7 @@ export type QuizSettings = {
   mode: "multiple" | "input";
   allowTolerance: boolean;
   timeLimit: boolean;
+  stopOnWrong: boolean;
 };
 
 export function getDifficulty(id: string | null | undefined) {
@@ -65,6 +66,7 @@ export function readSettings(
     showName: difficulty.showName,
     timeLimit: difficulty.timeLimit,
     allowTolerance: difficulty.mode === "input",
+    stopOnWrong: difficulty.id === "oni",
   };
 }
 
@@ -172,7 +174,10 @@ export function readQuestionResults(
     const records: unknown = JSON.parse(raw);
     if (
       !Array.isArray(records) ||
-      records.length !== Math.min(settings.count, platform.gifts.length)
+      records.length < 1 ||
+      records.length > Math.min(settings.count, platform.gifts.length) ||
+      (!settings.stopOnWrong &&
+        records.length !== Math.min(settings.count, platform.gifts.length))
     )
       return null;
     const gifts = new Map(
@@ -207,6 +212,14 @@ export function readQuestionResults(
         timedOut,
         correct: !timedOut && isCorrectAnswer(value as number, gift, tolerance),
       });
+    }
+    if (settings.stopOnWrong) {
+      if (results.slice(0, -1).some((result) => !result.correct)) return null;
+      if (
+        results.length < Math.min(settings.count, platform.gifts.length) &&
+        results.at(-1)?.correct
+      )
+        return null;
     }
     return results;
   } catch {
