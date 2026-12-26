@@ -5,7 +5,7 @@ import { assetUrl } from "@/lib/quiz";
 import type { Metadata } from "next";
 
 const siteUrl = "https://miso-eg.github.io/gift-coin-game/";
-const thumbnailUrl = `${siteUrl}images/gift-coin-quiz-ogp-v1.png`;
+const thumbnailUrl = `${siteUrl}images/gift-coin-quiz-ogp-v2.png`;
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
