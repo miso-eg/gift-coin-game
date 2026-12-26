@@ -1865,3 +1865,20 @@ svg {
  .result-review-actions { flex-direction: column; }
  .result-review-actions .button { width: 100%; min-width: 0; }
 }
+
+/* Difficulty reference below the game setup. */
+.difficulty-guide { grid-column: 1 / -1; min-width: 0; width: 100%; }
+.difficulty-guide h2 { font-size: 21px; margin-bottom: 18px; }
+.difficulty-table-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: white; }
+.difficulty-table { width: 100%; min-width: 650px; border-collapse: collapse; font-size: 13px; text-align: left; }
+.difficulty-table th, .difficulty-table td { padding: 17px 20px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.difficulty-table thead { background: var(--tinted); }
+.difficulty-table thead th { font-size: 12px; font-weight: 700; }
+.difficulty-table tbody th { font-weight: 700; }
+.difficulty-table tbody tr:last-child > * { border-bottom: 0; }
+.difficulty-guide-note { margin-top: 12px; font-size: 12px; color: var(--muted); }
+@media(max-width:720px) {
+ .difficulty-guide { margin-top: 8px; }
+ .difficulty-guide h2 { font-size: 18px; margin-bottom: 14px; }
+ .difficulty-table th, .difficulty-table td { padding: 14px 16px; }
+}
